@@ -251,7 +251,7 @@ impl App {
         modal(ctx, "izin-terjemah").show(ctx, |ui| {
             super::theme::fit(ui, 420.0);
             ui.heading("Izinkan pengiriman?");
-            ui.label(format!("Teks dari {} baris subtitle dikirim ke {} untuk diterjemahkan ke bahasa {}.", subs.len(), cl.provider.receiver(), self.translate_to));
+            ui.label(format!("Teks dari {} baris subtitle dikirim ke {} untuk diterjemahkan ke bahasa {}.", subs.len(), cl.receiver(), self.translate_to));
             ui.label("Video, suara, dan nama file tidak ikut dikirim.");
             ui.add_space(6.0);
             ui.horizontal(|ui| {

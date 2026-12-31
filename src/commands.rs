@@ -374,7 +374,17 @@ pub fn parse_agent_command(v: &Value) -> Result<Command> {
     if !agent_allowed(name) {
         bail!("Perintah \"{name}\" tidak terdaftar untuk agent");
     }
-    serde_json::from_value(v.clone()).map_err(|e| anyhow!("Isi perintah \"{name}\" tidak sesuai: {e}"))
+    let cmd: Command = serde_json::from_value(v.clone()).map_err(|e| anyhow!("Isi perintah \"{name}\" tidak sesuai: {e}"))?;
+    let set: Option<&ClipPatch> = match &cmd {
+        Command::SetClip { set, .. } => Some(set),
+        Command::AddAdjustment { set, .. } => Some(set),
+        _ => None,
+    };
+    // LUT menunjuk file di perangkat ini; hanya pengguna yang boleh memilihnya.
+    if set.is_some_and(|s| matches!(s.lut, Some(Some(_)))) {
+        bail!("Agent tidak boleh memilih file LUT");
+    }
+    Ok(cmd)
 }
 
 struct Undo {

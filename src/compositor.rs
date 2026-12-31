@@ -11,6 +11,26 @@ use std::sync::{Arc, OnceLock};
 
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
+/// Batas yang diminta ke GPU untuk jendela aplikasi. GPU menolak permintaan di atas kemampuannya,
+/// padahal banyak HP lama berhenti di tekstur 4096 piksel.
+pub fn limits(backend: wgpu::Backend, allowed: &wgpu::Limits) -> wgpu::Limits {
+    let base = if backend == wgpu::Backend::Gl { wgpu::Limits::downlevel_webgl2_defaults() } else { wgpu::Limits::default() };
+    wgpu::Limits { max_texture_dimension_2d: 8192, ..base }.or_worse_values_from(allowed)
+}
+/// Sesuaikan jendela aplikasi dengan GPU perangkatnya.
+pub fn fit_window(o: &mut eframe::NativeOptions) {
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(s) = &mut o.wgpu_options.wgpu_setup {
+        // Jendela Android hanya bisa dipegang satu jalur. Bila Vulkan ikut memegangnya padahal tidak punya GPU, OpenGL ditolak.
+        if cfg!(target_os = "android") {
+            let vulkan = wgpu::Backends::VULKAN;
+            let i = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: vulkan, ..wgpu::InstanceDescriptor::new_without_display_handle() });
+            let none = pollster::block_on(i.enumerate_adapters(vulkan)).is_empty();
+            s.instance_descriptor.backends = if none { wgpu::Backends::GL } else { vulkan };
+        }
+        s.device_descriptor = Arc::new(|a| wgpu::DeviceDescriptor { label: Some("cancut"), required_limits: limits(a.get_info().backend, &a.limits()), ..Default::default() });
+    }
+}
+
 /// Frame NV12 BT.709 dari dekoder ekspor.
 pub struct Nv12 {
     pub id: u64,
@@ -270,15 +290,34 @@ impl Compositor {
         c.wait = true;
         Ok(c)
     }
+    /// Tidak ada pustaka efek yang sedang ditunggu.
     pub fn ready(&self) -> bool {
-        self.full.as_ref().is_some_and(|f| f.get().is_some())
+        self.full.as_ref().map_or(self.single(), |f| f.get().is_some())
     }
-    /// Mulai siapkan pustaka efek lanjutan tanpa menahan yang lain.
+    /// OpenGL hanya punya satu konteks: selama satu thread menyusun shader, thread lain tertahan, dan wgpu panik bila terlalu lama.
+    fn single(&self) -> bool {
+        self.device.adapter_info().backend == wgpu::Backend::Gl
+    }
+    /// Siapkan pustaka efek lebih awal bila bisa dikerjakan di belakang layar.
+    pub fn preload(&mut self) {
+        if !self.single() {
+            self.warm();
+        }
+    }
+    /// Mulai siapkan pustaka efek lanjutan tanpa menahan yang lain. Di OpenGL langsung diselesaikan di sini.
     pub fn warm(&mut self) -> &Arc<OnceLock<wgpu::RenderPipeline>> {
+        let single = self.single();
         self.full.get_or_insert_with(|| {
             let cell = Arc::new(OnceLock::new());
             let (c, d, l) = (cell.clone(), self.device.clone(), self.layout.clone());
-            std::thread::spawn(move || c.get_or_init(|| layer_pipeline(&d, &l, concat!(include_str!("shader.wgsl"), include_str!("efek.wgsl")))).clone());
+            let make = move || {
+                c.get_or_init(|| layer_pipeline(&d, &l, concat!(include_str!("shader.wgsl"), include_str!("efek.wgsl"))));
+            };
+            if single {
+                make();
+            } else {
+                std::thread::spawn(make);
+            }
             cell
         })
     }

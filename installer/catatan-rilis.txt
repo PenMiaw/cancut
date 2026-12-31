@@ -1,9 +1,8 @@
-- HP: menu alat kini di bawah layar, garis putar diam di tengah, dan alat klip muncul saat klip dipilih.
-- Rasio aspek mengikuti video pertama, dengan pilihan 9:16, 16:9, 1:1, 2:1, 2.35:1, dan ukuran sendiri.
-- Retouch wajah, riasan, bentuk wajah dan tubuh, sensor wajah, potong dengan kuas, dan atur cahaya.
-- Gabung klip, klip gabungan, layar terbagi, kurva kecepatan baru sampai 100x, dan grafik keyframe.
-- 72 musik dan 71 efek suara bebas pakai, pencarian suara daring, ucapan jadi lagu, dan teleprompter.
-- Impor dan simpan subtitle SRT/TXT, lirik otomatis, buang kata pengisi, dan cari ucapan.
-- Ekspor sampai 8K, MP4 atau MOV, suara saja, subtitle saja, serta tombol bagikan ke media sosial.
-- Ubah format file dan perkecil video sampai ukuran yang diinginkan.
+- Memperbaiki CanCut yang langsung tertutup saat dibuka di sebagian HP dan komputer dengan kartu grafis lama.
+- Video yang baru direkam ditunggu sampai kamera selesai menyimpannya. Bila video tidak bisa dibaca, alasannya kini ditampilkan.
+- Windows: CanCut tidak lagi membutuhkan Visual C++ yang terpasang terpisah.
+- Windows: bila CanCut berhenti mendadak, muncul pesan beserta lokasi log crash. Log hanya ada di komputer Anda.
+- Windows: timeline yang diperbesar bisa digeser dengan menarik bilah di bawahnya.
+- Agent AI: teks subtitle hanya dikirim bila Anda mengizinkan teks ucapan.
+- Server AI lokal: API key perlu diisi ulang sekali. Untuk server di luar komputer ini, alamatnya harus https://.
 - Kode sumber FFmpeg (GPL) yang dipakai CanCut: https://github.com/thumanggors/cancut/releases/tag/sumber-ffmpeg-n8.1.4-9.1

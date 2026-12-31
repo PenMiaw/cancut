@@ -503,6 +503,43 @@ fn kartu_efek_filter_stiker_dan_lapisan() {
     shot(&mut h, "35-animasi");
 }
 
+/// Issue #16: timeline yang diperbesar bisa digeser dengan menarik bilah di bawahnya, tanpa zoom out.
+#[test]
+fn timeline_digeser_dengan_bilah() {
+    let d = fresh("bilah-geser");
+    let mut h = start(&d);
+    let v = sync_clip(640, 360, 30, 6);
+    let img = dir("media").join("uji-geser.png");
+    ff(&["-f", "lavfi", "-i", "testsrc2=s=600x800:d=1", "-frames:v", "1"], &img);
+    let n = v.file_name().unwrap().to_string_lossy().into_owned();
+    project_with(&mut h, &[v, img]);
+    click(&mut h, &format!("Tambahkan {n}"));
+    click(&mut h, "Tambahkan uji-geser.png");
+    click_part(&mut h, "Paskan");
+    let (first, last) = (format!("Klip {n}"), "Klip uji-geser.png");
+    let bar = "Geser timeline";
+    assert!(h.query_by_label(bar).is_none(), "seluruh proyek sudah terlihat, tidak ada yang perlu digeser");
+    h.state_mut().seek(0);
+    for _ in 0..8 {
+        click(&mut h, "Perbesar");
+    }
+    assert!(h.query_by_label(&first).is_some() && h.query_by_label(last).is_none());
+    let (at, before) = (h.state().playhead, starts(&h));
+    let r = h.get_by_label(bar).rect();
+    // Tarik pegangannya ke ujung kanan, lalu kembali ke kiri.
+    drag(&mut h, Pos2::new(r.left() + 6.0, r.center().y), Pos2::new(r.right() + 80.0, r.center().y));
+    assert!(h.query_by_label(&first).is_none() && h.query_by_label(last).is_some(), "akhir proyek harus terlihat");
+    shot(&mut h, "46-bilah-geser");
+    drag(&mut h, Pos2::new(r.right() - 6.0, r.center().y), Pos2::new(r.left() - 80.0, r.center().y));
+    assert!(h.query_by_label(&first).is_some() && h.query_by_label(last).is_none(), "awal proyek harus terlihat lagi");
+    // Klik di luar pegangan langsung melompat ke sana.
+    let q = Pos2::new(r.right() - 4.0, r.center().y);
+    drag(&mut h, q, q);
+    assert!(h.query_by_label(&first).is_none() && h.query_by_label(last).is_some());
+    // Hanya tampilan yang bergeser.
+    assert_eq!((h.state().playhead, starts(&h)), (at, before));
+}
+
 #[test]
 fn hsl_kurva_roda_suara_dan_alat_timeline() {
     let d = fresh("lanjutan");

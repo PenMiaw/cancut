@@ -41,7 +41,7 @@ impl App {
         self.agent_ui.models.clear();
         self.agent_ui.key.clear();
         self.agent_ui.logged_in = None;
-        self.agent_ui.has_key = secrets::load(p.id()).is_some();
+        self.agent_ui.has_key = self.client().key().is_some();
         let (tx, lib) = (self.tx.clone(), self.lib.clone());
         std::thread::spawn(move || {
             if p.is_cli() {
@@ -98,6 +98,8 @@ impl App {
             let r = ui.add(egui::TextEdit::singleline(&mut self.settings.local_url).desired_width(f32::INFINITY));
             if r.lost_focus() {
                 self.save_settings();
+                // Kunci yang tersimpan hanya berlaku untuk server yang sama.
+                self.agent_ui.has_key = self.client().key().is_some();
             }
             ui.label(RichText::new("Ollama, LM Studio, atau server lain yang kompatibel dengan OpenAI.").color(c.dim).small());
         }
@@ -116,7 +118,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.agent_ui.key).password(true).desired_width(ui.available_width() - 90.0));
                 if ui.add_enabled(!self.agent_ui.key.trim().is_empty(), egui::Button::new("Simpan")).clicked() {
-                    match secrets::save(p.id(), &self.agent_ui.key) {
+                    match self.client().save_key(&self.agent_ui.key) {
                         Ok(()) => {
                             self.agent_ui.has_key = true;
                             self.agent_ui.key.clear();
@@ -266,7 +268,7 @@ impl App {
             }
             ui.checkbox(&mut self.agent_ui.consent.frames, "Cuplikan gambar kecil").on_hover_text("Dua gambar kecil per video, supaya AI bisa melihat isinya").on_disabled_hover_text("Tidak tersedia lewat langganan");
         });
-        ui.label(RichText::new(format!("Tanpa centang, {} hanya menerima ide, nama file, durasi, dan isi timeline. File video dan suara tidak pernah diunggah.", cl.provider.receiver())).color(c.dim).small());
+        ui.label(RichText::new(format!("Tanpa centang, {} hanya menerima ide, nama file, durasi, dan isi timeline selain teks subtitle. File video dan suara tidak pernah diunggah.", cl.receiver())).color(c.dim).small());
         let u = estimate(&self.p, &self.lib, &self.agent_ui.idea, self.agent_ui.consent);
         ui.label(RichText::new(format!("Perkiraan: {}", cl.cost_text(u))).color(c.dim));
         if self.p.media.is_empty() {
@@ -299,7 +301,7 @@ impl App {
     }
     fn consent_dialog(&mut self, ctx: &egui::Context) {
         let Some(v) = self.agent_ui.ask.clone() else { return };
-        let who = self.client().provider.receiver();
+        let who = self.client().receiver();
         modal(ctx, "izin").show(ctx, |ui| {
             super::theme::fit(ui, 420.0);
             ui.heading("Izinkan pengiriman?");
@@ -307,7 +309,7 @@ impl App {
             for x in &v {
                 ui.label(format!("• {x}"));
             }
-            ui.label("• Ide, nama file, durasi, dan isi timeline");
+            ui.label(if self.agent_ui.consent.transcript { "• Ide, nama file, durasi, dan isi timeline" } else { "• Ide, nama file, durasi, dan isi timeline selain teks subtitle" });
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 let c = pal(ui.ctx());

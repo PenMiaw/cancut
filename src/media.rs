@@ -55,7 +55,9 @@ impl Running {
     pub fn wait(&mut self) -> Result<(bool, String)> {
         self.input = None;
         let st = self.child.wait()?;
-        Ok((st.success(), self.err.take().and_then(|e| e.join().ok()).unwrap_or_default()))
+        let msg = self.err.take().and_then(|e| e.join().ok()).unwrap_or_default();
+        // Program yang dihentikan Windows biasanya tidak sempat menulis pesan apa pun.
+        Ok((st.success(), crate::catatan::mati(st.code()).unwrap_or(msg)))
     }
 }
 pub fn spawn(mut c: Command, input: bool, output: bool) -> Result<Running> {
@@ -123,15 +125,42 @@ fn ratio(s: &str) -> f64 {
     if b > 0.0 { a / b } else { 0.0 }
 }
 
+/// Pesan FFmpeg untuk MP4/MOV yang indeksnya belum ada.
+const CUT: &str = "moov atom not found";
+
 pub fn probe(path: &Path) -> Result<Media> {
     let meta = std::fs::metadata(path).with_context(|| format!("File tidak bisa dibuka: {}", path.display()))?;
     if !meta.is_file() {
         bail!("Bukan file: {}", path.display());
     }
-    let out = tool("ffprobe")?.args(["-v", "error", "-show_format", "-show_streams", "-of", "json"]).arg(path).output()?;
+    // Kamera menulis indeks video paling akhir. Selama file baru saja ditulis, tunggu sampai lengkap.
+    let start = std::time::Instant::now();
+    let mut head = [0; 8];
+    let mp4 = File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head[4..] == b"ftyp";
+    let (out, msg) = loop {
+        let out = tool("ffprobe")?.args(["-v", "error", "-show_format", "-show_streams", "-of", "json"]).arg(path).output()?;
+        let msg = String::from_utf8_lossy(&out.stderr).into_owned();
+        let fresh = || std::fs::metadata(path).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().map_or(true, |d| d.as_secs() < 60));
+        if out.status.success() || !mp4 || !msg.contains(CUT) || start.elapsed().as_secs() >= 20 || !fresh() {
+            break (out, msg);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    };
+    let meta = std::fs::metadata(path).unwrap_or(meta);
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if let Some(e) = crate::catatan::mati(out.status.code()) {
+        bail!("{e}");
+    }
     if !out.status.success() {
-        bail!("{name} tidak dikenali sebagai video, audio, atau gambar");
+        if mp4 && msg.contains(CUT) {
+            bail!("{name} belum selesai disimpan atau terpotong. Tunggu sampai kamera selesai menyimpannya, lalu impor lagi.");
+        }
+        // Baris terakhir FFmpeg berbentuk "lokasi file: alasan"; lokasinya tidak perlu ditampilkan.
+        let why = msg.lines().map(str::trim).rfind(|l| !l.is_empty()).map(|l| l.replace(&*path.to_string_lossy(), &name));
+        match why {
+            Some(w) => bail!("{name} tidak bisa dibaca sebagai video, audio, atau gambar ({})", w.trim_start_matches(&*name).trim_start_matches(": ")),
+            None => bail!("{name} tidak bisa dibaca: pembaca video berhenti mendadak ({})", out.status),
+        }
     }
     let j: serde_json::Value = serde_json::from_slice(&out.stdout)?;
     let streams = j["streams"].as_array().cloned().unwrap_or_default();

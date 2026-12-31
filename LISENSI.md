@@ -86,6 +86,7 @@ Android: FFmpeg 9.1-6 dan pustakanya, build GPL dari paket Termux - GPL-3.0-or-l
   - zlib 1.4 - https://www.zlib.net/
   - zstd 1.6.0 - https://github.com/facebook/zstd
 whisper.cpp b5907 untuk Windows dan v1.9.6 untuk Android (whisper-cli, ggml) - MIT - https://github.com/ggml-org/whisper.cpp
+Pustaka Visual C++ (Microsoft), dipakai whisper.cpp di Windows - boleh dibagikan sesuai lisensi Visual Studio - https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
 Model suara Whisper (OpenAI), format ggml - MIT - https://huggingface.co/ggerganov/whisper.cpp
   Diunduh hanya bila subtitle otomatis dipakai.
 MODNet, pemisah latar potret - Apache-2.0 - https://github.com/ZHKKKe/MODNet

@@ -9,12 +9,16 @@ use egui_phosphor::regular as ic;
 use std::collections::HashMap;
 
 const HEAD: f32 = 122.0;
+/// Tinggi bilah geser mendatar.
+const SLIDE: f32 = 12.0;
 const RULER: f32 = 26.0;
 
 pub struct Timeline {
     /// Piksel per detik.
     zoom: f32,
     scroll: f64,
+    /// Bilah geser sedang ditarik: letak pegangan di bawah kursor, dan geseran terjauh dalam detik.
+    grab: Option<(f32, f64)>,
     drag: Option<Drag>,
     thumbs: HashMap<(u64, usize), egui::TextureHandle>,
     /// Paskan seluruh proyek ke lebar timeline pada gambar berikutnya.
@@ -22,7 +26,7 @@ pub struct Timeline {
 }
 impl Default for Timeline {
     fn default() -> Self {
-        Timeline { zoom: 60.0, scroll: 0.0, drag: None, thumbs: HashMap::new(), fit: false }
+        Timeline { zoom: 60.0, scroll: 0.0, grab: None, drag: None, thumbs: HashMap::new(), fit: false }
     }
 }
 #[derive(Clone, Copy)]
@@ -231,6 +235,33 @@ impl App {
         });
     }
 
+    /// Bilah geser mendatar. Hanya muncul bila ada bagian proyek yang tidak terlihat.
+    fn slide(&mut self, ui: &mut egui::Ui, r: Rect, c: Palette) {
+        let view = (r.width() / self.tl.zoom) as f64;
+        // Sedikit ruang kosong sesudah klip terakhir, tempat menjatuhkan klip baru.
+        let past = (secs(self.p.duration()) + (40.0 / self.tl.zoom) as f64 - view).max(self.tl.scroll);
+        if past <= 0.0 || r.width() < 60.0 {
+            self.tl.grab = None;
+            return;
+        }
+        let far = self.tl.grab.map_or(past, |g| g.1);
+        let w = (r.width() as f64 * view / (far + view)).max(32.0) as f32;
+        let knob = |s: f64| Rect::from_min_size(pos2(r.left() + (s / far).min(1.0) as f32 * (r.width() - w), r.top()), vec2(w, r.height()));
+        let resp = ui.interact(r, ui.scope_id().with("geser"), Sense::drag());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ScrollBar, true, "Geser timeline"));
+        match resp.interact_pointer_pos().filter(|_| resp.dragged()) {
+            Some(q) => {
+                let k = knob(self.tl.scroll);
+                // Di luar pegangan: pegangannya melompat ke kursor.
+                let (at, _) = *self.tl.grab.get_or_insert((if k.x_range().contains(q.x) { q.x - k.left() } else { w / 2.0 }, far));
+                self.tl.scroll = ((q.x - at - r.left()) / (r.width() - w)).clamp(0.0, 1.0) as f64 * far;
+            }
+            None => self.tl.grab = None,
+        }
+        let on = resp.hovered() || resp.dragged();
+        ui.painter().rect_filled(knob(self.tl.scroll).shrink2(vec2(0.0, 3.0)), 4, if on { c.dim } else { c.dim.gamma_multiply(0.5) });
+    }
+
     pub(crate) fn timeline(&mut self, ui: &mut egui::Ui) {
         let c = pal(ui.ctx());
         let hp = self.small;
@@ -242,7 +273,12 @@ impl App {
             });
         }
         ui.take_available_space();
-        let full = ui.max_rect().with_min_y(ui.max_rect().top() + bar);
+        let mut full = ui.max_rect().with_min_y(ui.max_rect().top() + bar);
+        // Tempat bilah geser selalu disisakan, supaya track tidak melompat saat bilahnya muncul.
+        let slide = full.with_min_y(full.bottom() - SLIDE).with_min_x(full.left() + head);
+        if !hp {
+            full.max.y -= SLIDE;
+        }
         // Di HP kepala track ikut bergeser bersama isinya, jadi jalurnya selebar layar.
         let lane = Rect::from_min_max(pos2(full.left() + if hp { 0.0 } else { head }, full.top()), full.max);
         if self.tl.fit && lane.width() > 50.0 {
@@ -278,8 +314,11 @@ impl App {
             }
             self.tl.scroll = secs(self.playhead) - (lane.width() / 2.0 / self.tl.zoom) as f64;
         }
+        if !hp {
+            self.slide(ui, slide, c);
+        }
         // Ikuti garis putar saat diputar.
-        if !hp && self.player.playing() {
+        if !hp && self.player.playing() && self.tl.grab.is_none() {
             let x = (secs(self.playhead) - self.tl.scroll) as f32 * self.tl.zoom;
             if x > lane.width() * 0.92 || x < 0.0 {
                 self.tl.scroll = (secs(self.playhead) - (lane.width() * 0.08 / self.tl.zoom) as f64).max(0.0);

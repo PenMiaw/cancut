@@ -1252,10 +1252,11 @@ pub(crate) fn timecode(t: Ticks, fps: u32) -> String {
 }
 
 pub fn launch(o: Options) -> eframe::Result {
-    let native = eframe::NativeOptions {
+    let mut native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_title("CanCut").with_inner_size([1360.0, 820.0]).with_min_inner_size([1040.0, 640.0]).with_icon(logo()).with_drag_and_drop(true),
         ..Default::default()
     };
+    crate::compositor::fit_window(&mut native);
     eframe::run_native("CanCut", native, Box::new(|cc| Ok(Box::new(App::new(cc, o)?))))
 }
 

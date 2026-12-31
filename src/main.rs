@@ -87,7 +87,17 @@ fn cli(a: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Tampilkan galat yang menghentikan CanCut, beserta tempat lognya.
+fn stopped(text: &str) -> ExitCode {
+    let text = format!("{text}\n\nLog: {}\nLog ini hanya ada di komputer ini.", cancut::catatan::berkas(&store::data_dir()).display());
+    #[cfg(windows)]
+    rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("CanCut").set_description(&text).show();
+    eprintln!("Galat: {text}");
+    ExitCode::FAILURE
+}
+
 fn main() -> ExitCode {
+    cancut::catatan::pasang(&store::data_dir());
     let a: Vec<String> = std::env::args().skip(1).collect();
     let is_cli = a.first().is_some_and(|x| ["--help", "-h", "--version", "-V", "info", "encoder", "ekspor", "hapus-kunci"].contains(&x.as_str()));
     if is_cli {
@@ -109,13 +119,15 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let o = cancut::ui::Options { open: a.into_iter().map(PathBuf::from).collect(), ..Default::default() };
-    match cancut::ui::launch(o) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            #[cfg(windows)]
-            rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("CanCut").set_description(format!("CanCut tidak bisa dibuka.\n{e}")).show();
-            eprintln!("Galat: {e}");
-            ExitCode::FAILURE
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cancut::ui::launch(o))) {
+        Ok(Ok(())) => ExitCode::SUCCESS,
+        Ok(Err(e)) => {
+            // Galat dari persiapan CanCut sendiri bisa menyebut nama file proyek; galat lainnya soal jendela dan kartu grafis.
+            let why = if matches!(e, eframe::Error::AppCreation(_)) { "persiapan gagal, rincian tidak dicatat".into() } else { e.to_string() };
+            cancut::catatan::catat(&format!("tidak bisa dibuka: {why}"));
+            stopped(&format!("CanCut tidak bisa dibuka.\n{e}\n\nCoba mulai ulang komputer dan perbarui driver kartu grafis."))
         }
+        // Rinciannya sudah dicatat saat panik terjadi.
+        Err(_) => stopped("CanCut berhenti mendadak karena galat di dalam program.\n\nProyek disimpan otomatis. Buka CanCut lagi untuk melanjutkan."),
     }
 }

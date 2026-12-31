@@ -79,8 +79,9 @@ fn r2(t: Ticks) -> f64 {
     (secs(t) * 100.0).round() / 100.0
 }
 
-/// Ringkasan timeline untuk agent. Hanya data, tanpa path file.
-pub fn describe_timeline(p: &Project) -> Value {
+/// Ringkasan timeline untuk agent. Hanya data, tanpa path file. Subtitle berisi ucapan pengguna,
+/// jadi teksnya ikut hanya bila teks ucapan diizinkan.
+pub fn describe_timeline(p: &Project, consent: Consent) -> Value {
     let tracks: Vec<Value> = p
         .tracks
         .iter()
@@ -96,6 +97,7 @@ pub fn describe_timeline(p: &Project) -> Value {
                             j["in"] = json!(r2(c.src_in));
                             j["out"] = json!(r2(c.src_out));
                         }
+                        Content::Text(s) if s.subtitle && !consent.transcript => j["text"] = json!("(subtitle)"),
                         Content::Text(s) => j["text"] = json!(s.text),
                         Content::Adjust => j["adjustment"] = json!(true),
                         Content::Group(t) => j["group_of"] = json!(t.iter().map(|t| t.clips.len()).sum::<usize>()),
@@ -226,7 +228,7 @@ pub fn extract_json(s: &str) -> Result<Value> {
 
 /// Perkiraan pemakaian token sebelum mulai (rencana + pengerjaan).
 pub fn estimate(p: &Project, lib: &Arc<Library>, idea: &str, consent: Consent) -> Usage {
-    let ctx = describe_media(p, lib, consent).to_string().len() + describe_timeline(p).to_string().len() + idea.len();
+    let ctx = describe_media(p, lib, consent).to_string().len() + describe_timeline(p, consent).to_string().len() + idea.len();
     let img = if consent.frames { p.media.iter().map(|m| if m.kind == MediaKind::Video { 2 } else { 1 }).sum::<usize>().min(24) as u64 * 350 } else { 0 };
     let ctx = (ctx / 3) as u64;
     let sys = (work_prompt().len() / 3) as u64;
@@ -335,7 +337,7 @@ impl Agent {
     }
     fn context(&self, t: &Task, extra: &str) -> Message {
         let p = self.project();
-        let mut text = format!("Ide pengguna:\n{}\n\nMedia yang tersedia:\n{}\n\nTimeline sekarang:\n{}\n{extra}", t.idea, describe_media(&p, &self.lib, t.consent), describe_timeline(&p));
+        let mut text = format!("Ide pengguna:\n{}\n\nMedia yang tersedia:\n{}\n\nTimeline sekarang:\n{}\n{extra}", t.idea, describe_media(&p, &self.lib, t.consent), describe_timeline(&p, t.consent));
         let mut images = vec![];
         if t.consent.frames && !t.client.provider.is_cli() {
             for (i, (label, b)) in frames(&p, &self.lib).into_iter().enumerate() {
@@ -410,7 +412,7 @@ impl Agent {
             let text = if cmds.is_empty() && v["done"].as_bool() != Some(true) {
                 "Kamu belum mengirim perintah. Lanjutkan pekerjaan atau kirim done:true.".to_string()
             } else {
-                format!("Hasil perintah:\n{}\n\nTimeline terbaru:\n{}", Value::Array(results), describe_timeline(&self.project()))
+                format!("Hasil perintah:\n{}\n\nTimeline terbaru:\n{}", Value::Array(results), describe_timeline(&self.project(), t.consent))
             };
             msgs.push(Message { user: true, text, images: vec![] });
         }
